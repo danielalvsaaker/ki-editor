@@ -4,6 +4,7 @@ use crate::thread::Callback;
 use anyhow::Context;
 use debounce::EventDebouncer;
 use itertools::Itertools;
+use ki_protocol_types::DiffEdit;
 use lsp_types::notification::Notification;
 use lsp_types::request::{
     GotoDeclarationParams, GotoImplementationParams, GotoTypeDefinitionParams, Request,
@@ -124,6 +125,7 @@ pub enum FromEditor {
         file_path: AbsolutePath,
         version: i32,
         content: String,
+        changes: Vec<lsp_types::TextDocumentContentChangeEvent>,
     },
     TextDocumentDidSave {
         file_path: AbsolutePath,
@@ -1149,6 +1151,7 @@ impl LspServerProcess {
         file_path: AbsolutePath,
         version: i32,
         content: String,
+        content_changes: Vec<lsp_types::TextDocumentContentChangeEvent>,
     ) -> Result<(), anyhow::Error> {
         self.send_notification::<lsp_notification!("textDocument/didChange")>(
             DidChangeTextDocumentParams {
@@ -1156,12 +1159,8 @@ impl LspServerProcess {
                     uri: path_buf_to_url(file_path)?,
                     version,
                 },
-                content_changes: vec![TextDocumentContentChangeEvent {
-                    range: None,
-                    range_length: None,
-                    text: content,
-                }],
-            },
+                content_changes,
+            }
         )
     }
 
@@ -1579,7 +1578,8 @@ impl LspServerProcess {
                 file_path,
                 version,
                 content,
-            } => self.text_document_did_change(file_path, version, content),
+                changes,
+            } => self.text_document_did_change(file_path, version, content, changes),
             FromEditor::TextDocumentDidSave { file_path } => self.text_document_did_save(file_path),
             FromEditor::TextDocumentSignatureHelp(params) => {
                 self.text_document_signature_help(params)

@@ -1,4 +1,5 @@
 use itertools::Itertools;
+use lsp_types::TextDocumentContentChangeEvent;
 use nonempty::NonEmpty;
 use ropey::Rope;
 
@@ -57,6 +58,20 @@ impl Edit {
             new_text: self.new.to_string(),
         };
         Ok(edit)
+    }
+
+    pub fn to_lsp_content_change(
+        &self,
+        buffer: &Buffer,
+    ) -> anyhow::Result<TextDocumentContentChangeEvent> {
+        Ok(TextDocumentContentChangeEvent {
+            text: self.new.to_string(),
+            range: Some(lsp_types::Range {
+                start: buffer.char_to_position(self.range.start)?.into(),
+                end: buffer.char_to_position(self.range.end)?.into(),
+            }),
+            range_length: None, 
+        })
     }
 
     fn inverse(&self) -> Self {

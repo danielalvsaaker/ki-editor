@@ -38,10 +38,13 @@ use crate::{grid::LINE_NUMBER_VERTICAL_BORDER, selection_mode::PositionBasedSele
 use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
 use event::KeyEvent;
 use itertools::{Either, Itertools};
+use ki_protocol_types::DiffEdit;
+use lsp_types::TextDocumentContentChangeEvent;
 use my_proc_macros::key;
 use nonempty::NonEmpty;
 use ropey::Rope;
 use shared::absolute_path::AbsolutePath;
+use similar::algorithms::diff_deadline;
 use std::{
     cell::{Ref, RefCell, RefMut},
     ops::{Not, Range},
@@ -245,12 +248,12 @@ impl Component for Editor {
             EnterSwapMode => self.enter_swap_mode(),
             ReplacePattern { config } => {
                 let selection_set = self.selection_set.clone();
-                let (_, selection_set, dispatches, _) =
+                let (_, selection_set, dispatches, edits) =
                     self.buffer_mut()
                         .replace(config, selection_set, last_visible_line)?;
                 return Ok(self
                     .update_selection_set(selection_set, false, context)
-                    .chain(self.get_document_did_change_dispatch())
+                    .chain(self.get_document_did_change_dispatch(edits))
                     .chain(dispatches));
             }
             Undo => {
@@ -1613,7 +1616,7 @@ impl Editor {
                         // Create a dispatch to send buffer edit transaction to external integrations
                         Dispatches::one(Dispatch::ToHostApp(ToHostApp::BufferEditTransaction {
                             path,
-                            edits: diff_edits,
+                            edits: diff_edits.clone(),
                         }))
                     })
                 })
@@ -1631,20 +1634,28 @@ impl Editor {
 
         // Add the buffer edit transaction dispatch
         let dispatches = self
-            .get_document_did_change_dispatch()
+            .get_document_did_change_dispatch(diff_edits)
             .chain(buffer_edit_dispatch)
             .chain(dispatches);
 
         Ok(dispatches)
     }
 
-    pub fn get_document_did_change_dispatch(&mut self) -> Dispatches {
+    pub fn get_document_did_change_dispatch(&mut self, edits: Vec<DiffEdit>) -> Dispatches {
         [Dispatch::DocumentDidChange {
             component_id: self.id(),
             batch_id: self.buffer().batch_id().clone(),
             path: self.buffer().path(),
             content: self.buffer().rope().to_string(),
             language: self.buffer().language(),
+            changes: edits.into_iter().map(|edit| TextDocumentContentChangeEvent {
+                range: Some(lsp_types::Range {
+                    start: lsp_types::Position { line: edit.range.start.line, character: edit.range.start.character, },
+                    end: lsp_types::Position { line: edit.range.end.line, character: edit.range.end.character, },
+                }),
+                range_length: None,
+                text: edit.new_text,
+            }).collect(),
         }]
         .into_iter()
         .collect_vec()
@@ -2887,7 +2898,7 @@ impl Editor {
         self.enter_normal_mode(context)?;
         Ok(Dispatches::one(Dispatch::RemainOnlyCurrentComponent)
             .append(Dispatch::DocumentDidSave { path })
-            .chain(self.get_document_did_change_dispatch())
+            //.chain(self.get_document_did_change_dispatch())
             .append(Dispatch::RemainOnlyCurrentComponent)
             .chain(dispatches)
             .append_some(if self.selection_set.mode().is_contiguous() {
@@ -3281,7 +3292,8 @@ impl Editor {
         };
 
         // Add document did change dispatch
-        let dispatches = dispatches.chain(self.get_document_did_change_dispatch());
+        // TODO!
+        //let dispatches = dispatches.chain(self.get_document_did_change_dispatch());
 
         // Also send a mode change notification to ensure external integrations are in sync
         let dispatches = dispatches.append(Dispatch::ToHostApp(ToHostApp::ModeChanged));
@@ -4369,7 +4381,8 @@ impl Editor {
 
     fn reload(&mut self, context: &Context, force: bool) -> Result<Dispatches, anyhow::Error> {
         let dispatches = self.buffer_mut().reload(context, force)?;
-        Ok(dispatches.chain(self.get_document_did_change_dispatch()))
+        //Ok(dispatches.chain(self.get_document_did_change_dispatch()))
+        Ok(dispatches)
     }
 
     fn clear_incremental_search_matches(&mut self) {

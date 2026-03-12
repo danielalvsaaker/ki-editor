@@ -55,6 +55,8 @@ use crate::{
 use event::event::Event;
 use indexmap::IndexMap;
 use itertools::{Either, Itertools};
+use ki_protocol_types::DiffEdit;
+use lsp_types::TextDocumentContentChangeEvent;
 use my_proc_macros::NamedVariant;
 use nonempty::NonEmpty;
 use schemars::JsonSchema;
@@ -908,6 +910,7 @@ impl<T: Frontend> App<T> {
                 language,
                 component_id,
                 batch_id,
+                changes,
             } => {
                 if let Some(language) = language {
                     self.request_syntax_highlight(
@@ -924,6 +927,7 @@ impl<T: Frontend> App<T> {
                             content,
                             file_path: path,
                             version: 2,
+                            changes,
                         },
                     )?;
                 }
@@ -3662,6 +3666,7 @@ pub enum Dispatch {
         path: Option<AbsolutePath>,
         content: String,
         language: Option<Language>,
+        changes: Vec<lsp_types::TextDocumentContentChangeEvent>,
     },
     DocumentDidSave {
         path: AbsolutePath,
